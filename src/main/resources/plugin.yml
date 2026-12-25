@@ -1,0 +1,16 @@
+name: SovietMetro
+version: 4.0.0
+main: ru.sovietmetro.SovietMetroPlugin
+api-version: '26.1.2'
+description: Советские метропоезда 81-717 и Ема-502 v4.0 — 2 тележки на вагон, стили Москва/Киев/СПб, только контактная сеть 825В, табло станций и пульт GUI
+commands:
+  metro:
+    description: Управление советским метро (81-717 / Ема-502)
+    usage: /metro help
+permissions:
+  sovietmetro.admin:
+    description: Спавн, перекраска, инфраструктура и удаление составов
+    default: op
+  sovietmetro.use:
+    description: Посадка и управление составами
+    default: true
