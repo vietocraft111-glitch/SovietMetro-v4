@@ -157,4 +157,244 @@ public final class MetroWagon {
             addBodyPart(w, Material.BROWN_CONCRETE, new Vector3f(side, 0.85f, 0.0f), new Vector3f(0.55f, 0.40f, 1.6f), "STATIC", key, tag);
             addBodyPart(w, Material.BROWN_CONCRETE, new Vector3f(side, 0.85f, -3.0f), new Vector3f(0.55f, 0.40f, 1.4f), "STATIC", key, tag);
         }
-        // Посадочные места (исправлена высота Y = 1.15,
+        // Посадочные места (исправлена высота Y = 1.15, чтобы игрок сидел НА сидушке, а не проваливался внутрь!)
+        if (isHeadWagon) {
+            // Кресло машиниста в кабине (+Z)
+            addBodyPart(w, Material.BLACK_CONCRETE, new Vector3f(0f, 0.90f, 3.85f), new Vector3f(0.60f, 0.45f, 0.55f), "STATIC", key, tag);
+            seats.add(new Seat(true, new Vector3f(0f, 1.22f, 3.85f)));
+        }
+        seats.add(new Seat(false, new Vector3f(-0.82f, 1.12f, 0.0f)));
+        seats.add(new Seat(false, new Vector3f(0.82f, 1.12f, 0.0f)));
+        seats.add(new Seat(false, new Vector3f(-0.82f, 1.12f, -3.0f)));
+        seats.add(new Seat(false, new Vector3f(0.82f, 1.12f, -3.0f)));
+
+        for (Seat s : seats) {
+            ArmorStand as = w.spawn(currentLocation, ArmorStand.class);
+            as.setVisible(false); as.setGravity(false); as.setInvulnerable(true);
+            as.setSilent(true); as.setSmall(true); as.setMarker(true); as.setPersistent(false);
+            as.getPersistentDataContainer().set(key, PersistentDataType.STRING, tag);
+            s.stand = as;
+        }
+
+        // 6. Внутреннее электронное табло станций в салоне
+        interiorStationBoard = spawnText(w, Component.text("Станция: Депо", NamedTextColor.GOLD), key, tag);
+
+        // 7. Две независимые ходовые тележки (передняя и задняя)
+        spawnBogie(w, frontBogieParts, key, tag);
+        spawnBogie(w, rearBogieParts, key, tag);
+
+        // 8. Хитбокс для клика ПКМ (посадка / открытие пульта)
+        clickBox = w.spawn(currentLocation, Interaction.class);
+        clickBox.setInteractionWidth(3.0f);
+        clickBox.setInteractionHeight(3.2f);
+        clickBox.setResponsive(true);
+        clickBox.setGravity(false);
+        clickBox.setPersistent(false);
+        clickBox.getPersistentDataContainer().set(key, PersistentDataType.STRING, tag);
+    }
+
+    private void spawnBogie(World w, List<BlockDisplay> list, NamespacedKey key, String tag) {
+        // Рама тележки + 2 колёсные пары (двигаются и поворачиваются по рельсам независимо от кузова!)
+        for (float[] spec : new float[][]{
+                {0f, 0.30f, 0f, 2.0f, 0.25f, 1.8f},     // рама
+                {-0.85f, 0.25f, 0.65f, 0.22f, 0.50f, 0.50f},
+                {0.85f, 0.25f, 0.65f, 0.22f, 0.50f, 0.50f},
+                {-0.85f, 0.25f, -0.65f, 0.22f, 0.50f, 0.50f},
+                {0.85f, 0.25f, -0.65f, 0.22f, 0.50f, 0.50f}
+        }) {
+            BlockDisplay bd = w.spawn(currentLocation, BlockDisplay.class);
+            bd.setBlock((spec[3] > 1.0f ? Material.POLISHED_DEEPSLATE : Material.BLACK_CONCRETE).createBlockData());
+            bd.setBillboard(Display.Billboard.FIXED);
+            bd.setInterpolationDelay(0); bd.setInterpolationDuration(2); bd.setTeleportDuration(2);
+            bd.setGravity(false); bd.setInvulnerable(true); bd.setPersistent(false);
+            bd.setTransformation(new Transformation(
+                    new Vector3f(spec[0] - spec[3] * 0.5f, spec[1] - spec[4] * 0.5f, spec[2] - spec[5] * 0.5f),
+                    new Quaternionf(), new Vector3f(spec[3], spec[4], spec[5]), new Quaternionf()));
+            bd.getPersistentDataContainer().set(key, PersistentDataType.STRING, tag);
+            list.add(bd);
+        }
+    }
+
+    private void addBodyPart(World w, Material mat, Vector3f off, Vector3f size, String role, NamespacedKey key, String tag) {
+        BlockDisplay bd = w.spawn(currentLocation, BlockDisplay.class);
+        bd.setBlock(mat.createBlockData());
+        bd.setBillboard(Display.Billboard.FIXED);
+        bd.setInterpolationDelay(0); bd.setInterpolationDuration(2); bd.setTeleportDuration(2);
+        bd.setGravity(false); bd.setInvulnerable(true); bd.setPersistent(false);
+        bd.getPersistentDataContainer().set(key, PersistentDataType.STRING, tag);
+        bodyParts.add(new PartRef(bd, off, size, role));
+    }
+
+    private TextDisplay spawnText(World w, Component txt, NamespacedKey key, String tag) {
+        TextDisplay td = w.spawn(currentLocation, TextDisplay.class);
+        td.text(txt);
+        td.setBillboard(Display.Billboard.FIXED);
+        td.setBackgroundColor(Color.fromARGB(200, 12, 16, 22));
+        td.setGravity(false); td.setPersistent(false);
+        td.getPersistentDataContainer().set(key, PersistentDataType.STRING, tag);
+        return td;
+    }
+
+    /** Перекраска вагона в стиль выбранного города на лету. */
+    public void applyCityStyle(CityStyle style) {
+        this.cityStyle = style;
+        for (PartRef pr : bodyParts) {
+            if (pr.entity == null || !pr.entity.isValid()) continue;
+            switch (pr.role) {
+                case "BODY_UP", "DOOR_L_FWD", "DOOR_L_AFT", "DOOR_R_FWD", "DOOR_R_AFT" -> pr.entity.setBlock(style.upperBody().createBlockData());
+                case "BODY_LOW" -> pr.entity.setBlock(style.lowerBody().createBlockData());
+                case "STRIPE" -> pr.entity.setBlock(style.stripe().createBlockData());
+                case "ROOF" -> pr.entity.setBlock(style.roof().createBlockData());
+            }
+        }
+    }
+
+    public void setLights(boolean interiorOn, boolean headlightsOn) {
+        for (PartRef pr : bodyParts) {
+            if (pr.entity == null || !pr.entity.isValid()) continue;
+            if ("INTERIOR_LIGHT".equals(pr.role)) {
+                pr.entity.setBlock((interiorOn ? Material.SEA_LANTERN : Material.GRAY_CONCRETE).createBlockData());
+            } else if ("HEADLIGHT".equals(pr.role)) {
+                pr.entity.setBlock((headlightsOn ? Material.SEA_LANTERN : Material.BLACK_CONCRETE).createBlockData());
+            }
+        }
+    }
+
+    public void updateDisplaysText(String routeNum, String destination, String stationName, boolean doorsOpen) {
+        if (cabRouteDisplay != null && cabRouteDisplay.isValid()) {
+            cabRouteDisplay.text(Component.text("М-" + routeNum, NamedTextColor.YELLOW));
+        }
+        if (cabDestDisplay != null && cabDestDisplay.isValid()) {
+            cabDestDisplay.text(Component.text(destination.toUpperCase(Locale.ROOT), NamedTextColor.WHITE));
+        }
+        if (interiorStationBoard != null && interiorStationBoard.isValid()) {
+            String status = doorsOpen ? "Двери открыты" : "Осторожно, двери закрываются";
+            interiorStationBoard.text(Component.text("[" + routeNum + "] " + stationName + "\n", NamedTextColor.GOLD)
+                    .append(Component.text("→ " + destination + " | " + status, NamedTextColor.AQUA)));
+        }
+    }
+
+    /**
+     * Обновляет позиции 2 тележек и кузова вагона.
+     * Кузов всегда лежит на прямой между передней и задней тележкой — идеальный вход в повороты!
+     */
+    public void updatePose(Location frontBogie, Location rearBogie, boolean leftOpen, boolean rightOpen) {
+        this.frontBogieLoc = frontBogie.clone();
+        this.rearBogieLoc = rearBogie.clone();
+
+        // Плавная анимация дверей
+        leftDoorProgress += ((leftOpen ? 1f : 0f) - leftDoorProgress) * 0.25f;
+        rightDoorProgress += ((rightOpen ? 1f : 0f) - rightDoorProgress) * 0.25f;
+
+        // Центр кузова = середина между двумя тележками; угол кузова = вектор от задней к передней
+        double cx = 0.5 * (frontBogie.getX() + rearBogie.getX());
+        double cy = 0.5 * (frontBogie.getY() + rearBogie.getY());
+        double cz = 0.5 * (frontBogie.getZ() + rearBogie.getZ());
+        double dx = frontBogie.getX() - rearBogie.getX();
+        double dz = frontBogie.getZ() - rearBogie.getZ();
+        float bodyYaw = (Math.hypot(dx, dz) > 0.05)
+                ? (float) Math.toDegrees(Math.atan2(-dx, dz))
+                : frontBogie.getYaw();
+
+        this.currentLocation = new Location(frontBogie.getWorld(), cx, cy, cz, bodyYaw, 0f);
+        Quaternionf bodyRot = new Quaternionf().rotateY((float) -Math.toRadians(bodyYaw));
+        Location baseZero = new Location(frontBogie.getWorld(), cx, cy, cz, 0f, 0f);
+
+        // Обновляем все детали кузова + двери (исправлено направление: FWD -> +Z, AFT -> -Z!)
+        for (PartRef pr : bodyParts) {
+            if (pr.entity == null || !pr.entity.isValid()) continue;
+            float doorShiftZ = switch (pr.role) {
+                case "DOOR_L_FWD" -> +0.58f * leftDoorProgress;
+                case "DOOR_L_AFT" -> -0.58f * leftDoorProgress;
+                case "DOOR_R_FWD" -> +0.58f * rightDoorProgress;
+                case "DOOR_R_AFT" -> -0.58f * rightDoorProgress;
+                default -> 0f;
+            };
+            Vector3f locOff = new Vector3f(pr.baseOffset.x, pr.baseOffset.y, pr.baseOffset.z + doorShiftZ);
+            Vector3f half = new Vector3f(pr.size.x * 0.5f, pr.size.y * 0.5f, pr.size.z * 0.5f);
+            bodyRot.transform(half);
+            Vector3f tr = new Vector3f(locOff);
+            bodyRot.transform(tr);
+            tr.sub(half);
+
+            pr.entity.teleport(baseZero);
+            pr.entity.setInterpolationDelay(0);
+            pr.entity.setTransformation(new Transformation(tr, bodyRot, pr.size, new Quaternionf()));
+        }
+
+        // Обновляем 2 независимые тележки в их собственных точках и с их собственными углами!
+        updateBogieEntities(frontBogieParts, frontBogie);
+        updateBogieEntities(rearBogieParts, rearBogie);
+
+        // Обновляем передний трафарет и маршрутоуказатель (в кабине, впереди +Z, лицом вперёд!)
+        if (cabRouteDisplay != null && cabRouteDisplay.isValid()) {
+            Vector3f off = bodyRot.transform(new Vector3f(-0.75f, 2.88f, WAGON_LENGTH * 0.5f + 0.14f));
+            cabRouteDisplay.teleport(new Location(frontBogie.getWorld(), cx + off.x, cy + off.y, cz + off.z, bodyYaw, 0f));
+        }
+        if (cabDestDisplay != null && cabDestDisplay.isValid()) {
+            Vector3f off = bodyRot.transform(new Vector3f(0.35f, 2.88f, WAGON_LENGTH * 0.5f + 0.14f));
+            cabDestDisplay.teleport(new Location(frontBogie.getWorld(), cx + off.x, cy + off.y, cz + off.z, bodyYaw, 0f));
+        }
+        // Внутреннее табло станций в салоне (под потолком, видно пассажирам)
+        if (interiorStationBoard != null && interiorStationBoard.isValid()) {
+            Vector3f off = bodyRot.transform(new Vector3f(0f, 2.62f, 2.6f));
+            interiorStationBoard.teleport(new Location(frontBogie.getWorld(), cx + off.x, cy + off.y, cz + off.z, bodyYaw + 180f, 0f));
+        }
+
+        // Обновляем сидушки (с сохранением сидящих игроков!)
+        for (Seat s : seats) {
+            if (s.stand == null || !s.stand.isValid()) continue;
+            Vector3f off = bodyRot.transform(new Vector3f(s.localPos));
+            Location seatLoc = new Location(frontBogie.getWorld(), cx + off.x, cy + off.y - 0.52, cz + off.z, bodyYaw, 0f);
+            s.stand.teleport(seatLoc, TeleportFlag.EntityState.RETAIN_PASSENGERS);
+        }
+
+        if (clickBox != null && clickBox.isValid()) clickBox.teleport(baseZero);
+    }
+
+    private void updateBogieEntities(List<BlockDisplay> parts, Location bogieLoc) {
+        Location bLoc = new Location(bogieLoc.getWorld(), bogieLoc.getX(), bogieLoc.getY(), bogieLoc.getZ(), bogieLoc.getYaw(), 0f);
+        for (BlockDisplay bd : parts) {
+            if (bd != null && bd.isValid()) bd.teleport(bLoc);
+        }
+    }
+
+    public boolean seatPlayer(Player player) {
+        // Сначала пробуем посадить в кабину (если головной вагон и кабина свободна), иначе на пассажирскую сидушку
+        for (Seat s : seats) {
+            if (s.stand != null && s.stand.isValid() && s.stand.getPassengers().isEmpty()) {
+                s.stand.addPassenger(player);
+                player.sendMessage(s.isDriverCab
+                        ? "§6Вы заняли кресло машиниста! Откройте пульт: §e/metro panel"
+                        : "§aВы сели на пассажирское место в салоне.");
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public Player getDriver() {
+        for (Seat s : seats) {
+            if (s.isDriverCab && s.stand != null && !s.stand.getPassengers().isEmpty()) {
+                if (s.stand.getPassengers().getFirst() instanceof Player p) return p;
+            }
+        }
+        return null;
+    }
+
+    public void remove() {
+        for (PartRef pr : bodyParts) if (pr.entity != null && pr.entity.isValid()) pr.entity.remove();
+        for (BlockDisplay bd : frontBogieParts) if (bd != null && bd.isValid()) bd.remove();
+        for (BlockDisplay bd : rearBogieParts) if (bd != null && bd.isValid()) bd.remove();
+        for (Seat s : seats) {
+            if (s.stand != null && s.stand.isValid()) {
+                for (Entity e : List.copyOf(s.stand.getPassengers())) s.stand.removePassenger(e);
+                s.stand.remove();
+            }
+        }
+        if (cabRouteDisplay != null && cabRouteDisplay.isValid()) cabRouteDisplay.remove();
+        if (cabDestDisplay != null && cabDestDisplay.isValid()) cabDestDisplay.remove();
+        if (interiorStationBoard != null && interiorStationBoard.isValid()) interiorStationBoard.remove();
+        if (clickBox != null && clickBox.isValid()) clickBox.remove();
+    }
+}
